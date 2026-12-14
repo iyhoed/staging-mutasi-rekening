@@ -33,8 +33,25 @@
         <small style="color:#475569;">Unggah file mutasi (CSV / delimiter |), salin angka/keterangan, dan tandai baris yang sudah diinput.</small>
       </div>
 
+      @if($bankAccounts->isNotEmpty())
+        <form method="get" action="{{ route('mutasi.index') }}">
+          <label for="account_id"><strong>Rekening:</strong></label>
+          <select id="account_id" name="account_id" onchange="this.form.submit()">
+            <option value="">Semua rekening</option>
+            @foreach($bankAccounts as $account)
+              <option value="{{ $account->id }}" {{ (int)request('account_id') === $account->id ? 'selected' : '' }}>
+                {{ $account->bank_code }} - {{ $account->account_number }} ({{ $account->account_name }})
+              </option>
+            @endforeach
+          </select>
+        </form>
+      @endif
+
       @if($batches->isNotEmpty())
         <form method="get" action="{{ route('mutasi.index') }}">
+          @if(request('account_id'))
+            <input type="hidden" name="account_id" value="{{ request('account_id') }}">
+          @endif
           <label for="batch"><strong>Batch:</strong></label>
           <select id="batch" name="batch" onchange="this.form.submit()">
             @foreach($batches as $b)
@@ -51,6 +68,8 @@
       $currentYear = (int) date('Y');
       $yearOptions = range($currentYear - 3, $currentYear + 1);
       $selectedYear = (int) old('tahun', $activeBatch->mutation_year ?? $currentYear);
+      $selectedBankCode = old('bank_code', $activeBatch->bank_code ?? '');
+      $selectedAccountId = old('bank_account_id', $activeBatch->bank_account_id ?? '');
     @endphp
 
     <form method="post" action="{{ route('mutasi.upload') }}" enctype="multipart/form-data" style="margin-top:12px;">
@@ -60,6 +79,24 @@
         <option value="">-- Pilih Tahun --</option>
         @foreach($yearOptions as $th)
           <option value="{{ $th }}" {{ $selectedYear === $th ? 'selected' : '' }}>{{ $th }}</option>
+        @endforeach
+      </select>
+
+      <label for="bank_code"><strong>Bank (Wajib):</strong></label>
+      <select id="bank_code" name="bank_code" required>
+        <option value="">-- Pilih Bank --</option>
+        @foreach($bankAccounts->pluck('bank_code')->unique() as $bankCode)
+          <option value="{{ $bankCode }}" {{ $selectedBankCode === $bankCode ? 'selected' : '' }}>{{ $bankCode }}</option>
+        @endforeach
+      </select>
+
+      <label for="bank_account_id"><strong>Rekening (Wajib):</strong></label>
+      <select id="bank_account_id" name="bank_account_id" required>
+        <option value="">-- Pilih Rekening --</option>
+        @foreach($bankAccounts as $account)
+          <option value="{{ $account->id }}" data-bank-code="{{ $account->bank_code }}" {{ (string)$selectedAccountId === (string)$account->id ? 'selected' : '' }}>
+            {{ $account->account_number }} - {{ $account->account_name }}
+          </option>
         @endforeach
       </select>
 
@@ -79,6 +116,7 @@
       <strong>Periode:</strong> {{ $activeBatch->period ?? '-' }} |
       <strong>Masuk:</strong> {{ $activeBatch->imported_count }} baris |
       <strong>Dobel Dibuang:</strong> {{ $activeBatch->skipped_duplicate_count }} baris
+      <a href="{{ route('mutasi.export', $activeBatch) }}" style="margin-left:12px;">Ekspor Jurnal Accurate</a>
     </div>
   @endif
 
@@ -92,6 +130,7 @@
           <th style="width:225px;">Nominal</th>
           <th style="width:55px;">DB/CR</th>
           <th style="width:130px;">Saldo</th>
+          <th style="width:180px;">Contra COA</th>
         </tr>
       </thead>
       <tbody>
@@ -120,10 +159,21 @@
               <span class="{{ $tx->dc === 'DB' ? 'badge-db' : 'badge-cr' }}">{{ $tx->dc }}</span>
             </td>
             <td>{{ $tx->balance }}</td>
+            <td>
+              <select onchange="updateContraCoa({{ $tx->id }}, this.value)">
+                <option value="">-- Pilih COA --</option>
+                @foreach($chartOfAccounts as $coa)
+                  <option value="{{ $coa->code }}" {{ $tx->contra_coa_code === $coa->code ? 'selected' : '' }}>
+                    {{ $coa->code }} - {{ $coa->name }}
+                  </option>
+                @endforeach
+              </select>
+            </td>
           </tr>
         @endforeach
       </tbody>
     </table>
+    {{ $transactions->links() }}
   @endif
 
   @if((int)session('skipped_count', 0) > 0)
@@ -159,6 +209,34 @@
         },
         body: JSON.stringify({ is_inputted: checked })
       });
+    }
+
+    function updateContraCoa(id, code) {
+      fetch('/mutasi/transactions/' + id + '/contra-coa', {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]').content,
+          'Accept': 'application/json',
+        },
+        body: JSON.stringify({ contra_coa_code: code || null })
+      });
+    }
+
+    function filterBankAccounts(resetSelection = false) {
+      const bankSelect = document.getElementById('bank_code');
+      const accountSelect = document.getElementById('bank_account_id');
+      if (resetSelection) {
+        accountSelect.value = '';
+      }
+      Array.from(accountSelect.options).forEach((option) => {
+        option.hidden = option.value !== '' && option.dataset.bankCode !== bankSelect.value;
+      });
+    }
+
+    document.getElementById('bank_code')?.addEventListener('change', () => filterBankAccounts(true));
+    if (document.getElementById('bank_code')) {
+      filterBankAccounts();
     }
   </script>
 </body>

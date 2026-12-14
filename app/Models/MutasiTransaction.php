@@ -19,8 +19,10 @@ class MutasiTransaction extends Model
         'nominal_comma',
         'description',
         'balance',
+        'contra_coa_code',
         'is_inputted',
         'inputted_at',
+        'exported_at',
     ];
 
     protected function casts(): array
@@ -28,6 +30,7 @@ class MutasiTransaction extends Model
         return [
             'is_inputted' => 'boolean',
             'inputted_at' => 'datetime',
+            'exported_at' => 'datetime',
         ];
     }
 
